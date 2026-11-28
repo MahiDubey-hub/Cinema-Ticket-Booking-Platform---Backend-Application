@@ -15,7 +15,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -50,7 +52,30 @@ public class BookingService {
         Show show = showRepository.findById(bookingRequestDto.getShowId())
                 .orElseThrow(() -> new ResourceNotFoundException("Resource Not Found"));
 
-        List<ShowSeat> showSeatList = showSeatRepository.findAllById(bookingRequestDto.getSeatIds());
+        List<Long> seatIds = bookingRequestDto.getSeatIds();
+
+        if(seatIds==null || seatIds.isEmpty()){
+            throw new IllegalArgumentException("Please select at least one seat");
+        }
+
+        if (seatIds.contains(null)) {
+            throw new IllegalArgumentException("Seat IDs cannot contain null");
+        }
+
+        Set<Long> uniqueSeatIds = new HashSet<>(seatIds);
+
+        if (uniqueSeatIds.size() != seatIds.size()) {
+            throw new IllegalArgumentException("Duplicate seat IDs are not allowed");
+        }
+
+        // PESSIMISTIC LOCK
+        List<ShowSeat> showSeatList = showSeatRepository.findSeatsWithLock(show.getId(), uniqueSeatIds);
+
+        if (showSeatList.size() != uniqueSeatIds.size()) {
+            throw new ResourceNotFoundException(
+                    "One or more seats do not exist for this show"
+            );
+        }
 
         for(ShowSeat showSeat : showSeatList){
             if(!"AVAILABLE".equals(showSeat.getStatus())){
